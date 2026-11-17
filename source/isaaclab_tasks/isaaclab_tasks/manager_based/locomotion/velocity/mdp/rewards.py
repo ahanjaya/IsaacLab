@@ -18,9 +18,9 @@ import torch
 
 from isaaclab.assets import RigidObject
 from isaaclab.envs import mdp
-from isaaclab.managers import SceneEntityCfg
-from isaaclab.sensors import ContactSensor
-from isaaclab.utils.math import quat_apply_inverse, yaw_quat
+from isaaclab.managers import ManagerTermBase, RewardTermCfg, SceneEntityCfg
+from isaaclab.sensors import ContactSensor, RayCaster
+from isaaclab.utils.math import quat_apply, quat_apply_inverse, yaw_quat
 
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedRLEnv
@@ -156,6 +156,119 @@ def feet_slide(env, sensor_cfg: SceneEntityCfg, asset_cfg: SceneEntityCfg = Scen
     body_vel = asset.data.body_lin_vel_w[:, asset_cfg.body_ids, :2]
     reward = torch.sum(body_vel.norm(dim=-1) * contacts, dim=1)
     return reward
+
+
+def _terrain_height_at(
+    env: ManagerBasedRLEnv, xy: torch.Tensor, sensor_cfg: SceneEntityCfg | None, radius: float = 0.0
+) -> torch.Tensor:
+    """Terrain height at points ``xy`` (N, P, 2): highest height-scanner hit within ``radius``, else the nearest.
+
+    Without a scanner the terrain is at z = 0. Points without any valid ray hit get z = 0.
+    """
+    if sensor_cfg is None:
+        return torch.zeros_like(xy[..., 0])
+    sensor: RayCaster = env.scene[sensor_cfg.name]
+    hits = sensor.data.ray_hits_w  # (N, R, 3), missed rays are inf
+    valid = torch.isfinite(hits).all(dim=-1)
+    dist = torch.cdist(xy, torch.nan_to_num(hits[..., :2], posinf=1e6, neginf=-1e6))
+    dist = dist.masked_fill(~valid.unsqueeze(1), float("inf"))  # (N, P, R)
+    near = (dist <= dist.min(dim=-1, keepdim=True).values.clamp(min=radius)) & valid.unsqueeze(1)
+    hits_z = torch.nan_to_num(hits[..., 2], posinf=0.0, neginf=0.0).unsqueeze(1).expand_as(dist)
+    z = torch.where(near, hits_z, -torch.inf).max(dim=-1).values
+    return torch.where(torch.isfinite(z), z, torch.zeros_like(z))
+
+
+class feet_swing_peak_height(ManagerTermBase):
+    """Penalize the error between each foot's swing peak sole clearance and ``target_height`` at touchdown.
+
+    Only the highest point of each swing is used, so standing on the toes or keeping the foot high in
+    stance does not change the reward. Every foot has the same target, so the swing height is symmetric.
+
+    Params:
+        command_name: Velocity command, no penalty for zero commands.
+        target_height: Desired peak sole clearance (m).
+        foot_offset: Height of the foot body origin above the sole when standing flat (m).
+        asset_cfg: Robot with the foot bodies.
+        contact_sensor_cfg: Contact sensor with the same foot bodies, in the same order.
+        sensor_cfg: Height scanner for the terrain height. If None, the terrain is at z = 0.
+        foot_radius: The terrain under a foot is the highest scanner hit within this radius (m).
+        overshoot_weight: Scale of the penalty for a peak above the target. Use 0 on stairs, where
+            the clearance measured against the lower step is legitimately higher than the target.
+    """
+
+    def __init__(self, cfg: RewardTermCfg, env: ManagerBasedRLEnv):
+        super().__init__(cfg, env)
+        asset_cfg: SceneEntityCfg = cfg.params["asset_cfg"]
+        num_feet = env.scene[asset_cfg.name].data.body_pos_w[:, asset_cfg.body_ids].shape[1]
+        self.swing_peak = torch.zeros(env.num_envs, num_feet, device=env.device)
+
+    def reset(self, env_ids=None):
+        if env_ids is None:
+            env_ids = slice(None)
+        self.swing_peak[env_ids] = 0.0
+
+    def __call__(
+        self,
+        env: ManagerBasedRLEnv,
+        command_name: str,
+        target_height: float,
+        foot_offset: float,
+        asset_cfg: SceneEntityCfg,
+        contact_sensor_cfg: SceneEntityCfg,
+        sensor_cfg: SceneEntityCfg | None = None,
+        foot_radius: float = 0.1,
+        overshoot_weight: float = 1.0,
+    ) -> torch.Tensor:
+        asset: RigidObject = env.scene[asset_cfg.name]
+        contact_sensor: ContactSensor = env.scene.sensors[contact_sensor_cfg.name]
+        foot_pos = asset.data.body_pos_w[:, asset_cfg.body_ids]
+        terrain_z = _terrain_height_at(env, foot_pos[..., :2], sensor_cfg, radius=foot_radius)
+        clearance = foot_pos[..., 2] - terrain_z - foot_offset
+
+        in_air = contact_sensor.data.current_air_time[:, contact_sensor_cfg.body_ids] > 0.0
+        first_contact = contact_sensor.compute_first_contact(env.step_dt)[:, contact_sensor_cfg.body_ids]
+        self.swing_peak = torch.where(in_air, torch.maximum(self.swing_peak, clearance), self.swing_peak)
+
+        peak_error = torch.clamp(target_height - self.swing_peak, min=0.0) + overshoot_weight * torch.clamp(
+            self.swing_peak - target_height, min=0.0
+        )
+        error = torch.sum(peak_error * first_contact, dim=1)
+        self.swing_peak = torch.where(in_air, self.swing_peak, torch.zeros_like(self.swing_peak))
+        return error * (torch.norm(env.command_manager.get_command(command_name)[:, :2], dim=1) > 0.1)
+
+
+def feet_flat_contact(
+    env: ManagerBasedRLEnv,
+    asset_cfg: SceneEntityCfg,
+    contact_sensor_cfg: SceneEntityCfg,
+    sensor_cfg: SceneEntityCfg | None = None,
+    delta: float = 0.1,
+    max_slope: float = 0.6,
+) -> torch.Tensor:
+    """Penalize the tilt of the feet relative to the terrain surface while in contact (tiptoe/heel stance).
+
+    The terrain normal under each foot is estimated from central differences of the height scanner hits
+    ``delta`` (m) apart. Where the slope exceeds ``max_slope`` (e.g. across a stair edge) the estimate is not
+    meaningful and the foot is not penalized. Without a scanner the terrain is flat.
+    """
+    asset: RigidObject = env.scene[asset_cfg.name]
+    contact_sensor: ContactSensor = env.scene.sensors[contact_sensor_cfg.name]
+    in_contact = contact_sensor.data.current_contact_time[:, contact_sensor_cfg.body_ids] > 0.0
+    foot_pos = asset.data.body_pos_w[:, asset_cfg.body_ids]  # (N, F, 3)
+    foot_quat = asset.data.body_quat_w[:, asset_cfg.body_ids]  # (N, F, 4)
+    num_envs, num_feet = foot_pos.shape[:2]
+
+    offsets = torch.tensor([[delta, 0.0], [-delta, 0.0], [0.0, delta], [0.0, -delta]], device=foot_pos.device)
+    points = (foot_pos[..., :2].unsqueeze(2) + offsets).view(num_envs, num_feet * 4, 2)
+    h = _terrain_height_at(env, points, sensor_cfg).view(num_envs, num_feet, 4)
+    slope_x = (h[..., 0] - h[..., 1]) / (2.0 * delta)
+    slope_y = (h[..., 2] - h[..., 3]) / (2.0 * delta)
+    normal = torch.nn.functional.normalize(torch.stack([-slope_x, -slope_y, torch.ones_like(slope_x)], dim=-1), dim=-1)
+    usable = torch.sqrt(slope_x**2 + slope_y**2) <= max_slope
+
+    foot_up = quat_apply(foot_quat, torch.tensor([0.0, 0.0, 1.0], device=foot_pos.device).expand_as(foot_pos))
+    tilt = torch.norm(torch.cross(foot_up, normal, dim=-1), dim=-1)  # sin of the angle to the terrain normal
+    return torch.sum(tilt * in_contact * usable, dim=1)
 
 
 def track_lin_vel_xy_yaw_frame_exp(

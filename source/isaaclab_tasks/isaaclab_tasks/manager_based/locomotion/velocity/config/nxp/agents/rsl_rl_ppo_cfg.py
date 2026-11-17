@@ -11,7 +11,10 @@ from isaaclab_rl.rsl_rl import (
     RslRlOnPolicyRunnerCfg,
     RslRlPpoActorCriticCfg,
     RslRlPpoAlgorithmCfg,
+    RslRlSymmetryCfg,
 )
+
+from isaaclab_tasks.manager_based.locomotion.velocity.mdp.symmetry import nxp
 
 
 @configclass
@@ -21,6 +24,8 @@ class NXPRoughPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     save_interval = 500
     experiment_name = "nxp_v1_rough"
     empirical_normalization = False
+    # clip raw actions: they are fed back as the `last_action` observation and can otherwise grow without bound
+    clip_actions = 10.0
     policy = RslRlPpoActorCriticCfg(
         init_noise_std=1.0,
         actor_hidden_dims=[512, 256, 128],
@@ -48,6 +53,7 @@ class NXPRoughPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         lam=0.95,
         desired_kl=0.01,
         max_grad_norm=1.0,
+        symmetry_cfg=RslRlSymmetryCfg(use_data_augmentation=True, data_augmentation_func=nxp.compute_symmetric_states),
     )
     l2c2 = L2C2Cfg(
         sigma=1.0,
@@ -64,7 +70,7 @@ class NXPRoughPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         "critic": [
             "lin_vel",
             "proprioceptive",
-            # "height_scan", # future work: add height scan privilege to critic
+            "height_scan",
         ],
     }
 

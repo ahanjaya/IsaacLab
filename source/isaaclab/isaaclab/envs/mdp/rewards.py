@@ -114,13 +114,18 @@ def base_height_l2(
     asset: RigidObject = env.scene[asset_cfg.name]
     if sensor_cfg is not None:
         sensor: RayCaster = env.scene[sensor_cfg.name]
-        # Adjust the target height using the sensor data
-        adjusted_target_height = target_height + torch.mean(sensor.data.ray_hits_w[..., 2], dim=1)
-    else:
-        # Use the provided target height directly for flat terrain
-        adjusted_target_height = target_height
-    # Compute the L2 squared penalty
-    return torch.square(asset.data.root_pos_w[:, 2] - adjusted_target_height)
+        # Adjust the target height using the mean terrain height of the rays that hit something.
+        # Missed rays are reported as inf (e.g. near terrain borders or over gaps) and are ignored.
+        hits_z = sensor.data.ray_hits_w[..., 2]
+        valid = torch.isfinite(hits_z)
+        num_valid = valid.sum(dim=1)
+        terrain_height = torch.where(valid, hits_z, 0.0).sum(dim=1) / num_valid.clamp_min(1)
+        adjusted_target_height = target_height + terrain_height
+        penalty = torch.square(asset.data.root_pos_w[:, 2] - adjusted_target_height)
+        # No penalty if the terrain height is unknown (all rays missed)
+        return torch.where(num_valid > 0, penalty, 0.0)
+    # Use the provided target height directly for flat terrain
+    return torch.square(asset.data.root_pos_w[:, 2] - target_height)
 
 
 def body_lin_acc_l2(env: ManagerBasedRLEnv, asset_cfg: SceneEntityCfg = SceneEntityCfg("robot")) -> torch.Tensor:

@@ -121,6 +121,31 @@ class NXPRewards(RewardsCfg):
             "asset_cfg": SceneEntity("robot", body_names=".*_ankle_roll_link"),
         },
     )
+    feet_swing_height = RewTerm(
+        func=mdp.feet_swing_peak_height,
+        weight=-10.0,
+        params={
+            "command_name": "base_velocity",
+            "target_height": 0.10,
+            # ankle roll link origin is 0.08 m above the sole when standing
+            "foot_offset": 0.08,
+            "asset_cfg": SceneEntity("robot", body_names=".*_ankle_roll_link", preserve_order=True),
+            "contact_sensor_cfg": SceneEntity("contact_forces", body_names=".*_ankle_roll_link", preserve_order=True),
+            "sensor_cfg": SceneEntity("height_scanner"),
+            "foot_radius": 0.1,
+            # stairs need peaks above the target, so only penalize too low swings
+            "overshoot_weight": 0.0,
+        },
+    )
+    feet_flat = RewTerm(
+        func=mdp.feet_flat_contact,
+        weight=-1.0,
+        params={
+            "asset_cfg": SceneEntity("robot", body_names=".*_ankle_roll_link", preserve_order=True),
+            "contact_sensor_cfg": SceneEntity("contact_forces", body_names=".*_ankle_roll_link", preserve_order=True),
+            "sensor_cfg": SceneEntity("height_scanner"),
+        },
+    )
 
     # Penalize all joint limits
     dof_pos_limits = RewTerm(
@@ -450,6 +475,11 @@ class NXPRoughEnvCfg(LocomotionVelocityRoughEnvCfg):
 
         # terminations
         self.terminations.base_contact.params["sensor_cfg"].body_names = "torso_link"
+
+        # reset envs whose simulation diverged, so exploded states never reach the PPO update
+        self.terminations.joint_vel_diverged = DoneTerm(
+            func=mdp.joint_vel_out_of_manual_limit, params={"max_velocity": 100.0}
+        )
 
 
 @configclass

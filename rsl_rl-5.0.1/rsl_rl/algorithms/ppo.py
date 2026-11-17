@@ -406,8 +406,10 @@ class PPO:
 
             # L2C2 loss on the actor/critic inputs stored during rollout collection.
             if self.l2c2_cfg and batch.prev_input_valid is not None:
-                actor_input = self._get_model_input(self.actor, batch.observations)
-                critic_input = self._get_model_input(self.critic, batch.observations)
+                # previous inputs are stored only for the original (non-augmented) samples
+                orig_obs = batch.observations[:original_batch_size]
+                actor_input = self._get_model_input(self.actor, orig_obs)
+                critic_input = self._get_model_input(self.critic, orig_obs)
 
                 near_actor_input = (
                     batch.prev_actor_input
@@ -427,15 +429,16 @@ class PPO:
                     critic_input, batch.prev_critic_input, batch.masks, batch.prev_input_valid
                 )
                 near_actor_output_diff = self._masked_mse(
-                    near_actor_output, actions_mean, batch.masks, batch.prev_input_valid
+                    near_actor_output, actions_mean[:original_batch_size], batch.masks, batch.prev_input_valid
                 )
                 near_critic_output_diff = self._masked_mse(
-                    near_critic_output, values, batch.masks, batch.prev_input_valid
+                    near_critic_output, values[:original_batch_size], batch.masks, batch.prev_input_valid
                 )
 
-                l2c2_actor_loss = self.l2c2_lambda_actor * (near_actor_output_diff / actor_input_diff)
+                # input diffs are 0 when no sample in the minibatch has a valid previous input
+                l2c2_actor_loss = self.l2c2_lambda_actor * (near_actor_output_diff / actor_input_diff.clamp_min(1e-6))
                 l2c2_lambda_value = self.l2c2_lambda_actor * self.l2c2_cfg["beta"]
-                l2c2_value_loss = l2c2_lambda_value * (near_critic_output_diff / critic_input_diff)
+                l2c2_value_loss = l2c2_lambda_value * (near_critic_output_diff / critic_input_diff.clamp_min(1e-6))
                 l2c2_loss = l2c2_actor_loss + l2c2_value_loss
             else:
                 l2c2_loss = None
