@@ -8,11 +8,13 @@ import copy
 import math
 from typing import Literal
 
+from isaaclab.managers import CurriculumTermCfg as CurrTerm
 from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
 from isaaclab.managers import ObservationTermCfg as ObsTerm
 from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.managers import SceneEntityCfg as SceneEntity
+from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.utils import configclass
 from isaaclab.utils.noise import AdditiveUniformNoiseCfg as Unoise
 
@@ -472,8 +474,45 @@ class NXPRoughEnvCfg_PLAY(NXPRoughEnvCfg):
         self.commands.base_velocity.ranges.lin_vel_y = (-0.5, 0.5)
         self.commands.base_velocity.ranges.ang_vel_z = (-1.0, 1.0)
         self.commands.base_velocity.ranges.heading = (0.0, 0.0)
+
         # disable randomization for play
         self.observations.proprioceptive.enable_corruption = False
         # remove random pushing
         self.events.base_external_force_torque = None
         self.events.push_robot = None
+
+        # commands
+        self.use_teleop = True
+        if not self.use_teleop:
+            return
+
+        self.scene.num_envs = 1
+        self.episode_length_s = 2000.0
+        self.commands.base_velocity = mdp.Se2GamepadVelocityCommandCfg(
+            asset_name="robot",
+            resampling_time_range=(0.0, 0.0),  # No automatic resampling for teleop
+            rel_standing_envs=0.0,  # No standing environments for teleop
+            rel_heading_envs=1.0,
+            heading_command=False,  # Use direct angular velocity from gamepad
+            debug_vis=True,
+            gamepad_sensitivity=(0.5, 0.5, 0.5),  # Sensitivity for vx, vy, omega_z
+            dead_zone=0.01,
+            swap_stick_dpad=True,  # this Xbox controller reports D-pad and left stick swapped
+            invert_axes=(
+                False,
+                True,
+                True,
+            ),  # Invert y and z axes for correct direction
+            ranges=mdp.Se2GamepadVelocityCommandCfg.Ranges(
+                lin_vel_x=(-1.0, 1.0), lin_vel_y=(-1.0, 1.0), ang_vel_z=(-1.0, 1.0)
+            ),
+        )
+
+        # press the gamepad reset button (cfg.reset_button, default "B") to reset the environment
+        self.terminations.gamepad_reset = DoneTerm(
+            func=mdp.gamepad_reset, params={"command_name": "base_velocity"}, time_out=True
+        )
+
+        # spawn on a random terrain (type and level) on every reset, including the gamepad reset
+        self.curriculum.terrain_levels = None
+        self.curriculum.random_terrain = CurrTerm(func=mdp.random_terrain_origin)

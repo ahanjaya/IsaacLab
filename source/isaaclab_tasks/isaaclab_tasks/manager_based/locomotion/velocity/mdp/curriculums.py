@@ -54,3 +54,27 @@ def terrain_levels_vel(
     terrain.update_env_origins(env_ids, move_up, move_down)
     # return the mean terrain level
     return torch.mean(terrain.terrain_levels.float())
+
+
+def random_terrain_origin(env: ManagerBasedRLEnv, env_ids: Sequence[int]) -> torch.Tensor:
+    """Move the reset environments to a random terrain cell (random difficulty level and terrain type).
+
+    Curriculum terms are computed before the reset events, so the base reset spawns the robot at the new origin.
+
+    .. note::
+        It is only possible to use this term with the terrain type ``generator`` and ``use_terrain_origins=True``.
+
+    Returns:
+        The mean terrain level of all environments.
+    """
+    terrain: TerrainImporter = env.scene.terrain
+    if terrain.terrain_origins is None:
+        return torch.tensor(0.0, device=env.device)
+    env_ids = torch.as_tensor(env_ids, device=env.device, dtype=torch.long)
+    num_levels, num_types = terrain.terrain_origins.shape[:2]
+    terrain.terrain_levels[env_ids] = torch.randint_like(terrain.terrain_levels[env_ids], num_levels)
+    terrain.terrain_types[env_ids] = torch.randint_like(terrain.terrain_types[env_ids], num_types)
+    terrain.env_origins[env_ids] = terrain.terrain_origins[
+        terrain.terrain_levels[env_ids], terrain.terrain_types[env_ids]
+    ]
+    return torch.mean(terrain.terrain_levels.float())

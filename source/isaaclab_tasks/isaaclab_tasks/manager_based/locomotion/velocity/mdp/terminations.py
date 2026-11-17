@@ -52,3 +52,13 @@ def terrain_out_of_bounds(
         return torch.logical_or(x_out_of_bounds, y_out_of_bounds)
     else:
         raise ValueError("Received unsupported terrain type, must be either 'plane' or 'generator'.")
+
+
+def gamepad_reset(env: ManagerBasedRLEnv, command_name: str = "base_velocity") -> torch.Tensor:
+    """Terminate all environments when the gamepad reset button was pressed.
+
+    Requires the command term ``command_name`` to be a :class:`Se2GamepadVelocityCommand` with ``reset_button`` set.
+    """
+    command_term = env.command_manager.get_term(command_name)
+    reset = command_term.consume_reset_request() if hasattr(command_term, "consume_reset_request") else False
+    return torch.full((env.num_envs,), reset, dtype=torch.bool, device=env.device)

@@ -86,3 +86,8 @@ class NXPFlatEnvCfg_PLAY(NXPFlatEnvCfg):
                 lin_vel_x=(-1.0, 1.0), lin_vel_y=(-1.0, 1.0), ang_vel_z=(-1.0, 1.0)
             ),
         )
+
+        # press the gamepad reset button (cfg.reset_button, default "B") to reset the environment
+        self.terminations.gamepad_reset = DoneTerm(
+            func=mdp.gamepad_reset, params={"command_name": "base_velocity"}, time_out=True
+        )
