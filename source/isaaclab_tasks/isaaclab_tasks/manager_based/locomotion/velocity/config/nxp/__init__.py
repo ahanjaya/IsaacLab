@@ -34,6 +34,17 @@ gym.register(
 
 
 gym.register(
+    id="Isaac-Velocity-Rough-NXP-QRC-Play-v1",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.qrc_env_cfg:NXPQRCEnvCfg_PLAY",
+        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:NXPRoughPPORunnerCfg",
+    },
+)
+
+
+gym.register(
     id="Isaac-Velocity-Flat-NXP-v1",
     entry_point="isaaclab.envs:ManagerBasedRLEnv",
     disable_env_checker=True,

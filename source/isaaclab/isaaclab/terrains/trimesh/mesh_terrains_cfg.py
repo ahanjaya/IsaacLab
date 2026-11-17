@@ -26,6 +26,25 @@ class MeshPlaneTerrainCfg(SubTerrainBaseCfg):
 
 
 @configclass
+class MeshFileTerrainCfg(SubTerrainBaseCfg):
+    """Configuration for a terrain loaded from a mesh file (e.g. ``.obj``).
+
+    The mesh 2D origin must be the center of the map. The mesh should fit inside :attr:`size`.
+    """
+
+    function = mesh_terrains.mesh_file_terrain
+
+    file_path: str = MISSING
+    """Path to the mesh file."""
+
+    height_offset: float = 0.0
+    """Offset added to the mesh along z (in m). Defaults to 0.0."""
+
+    origin_xy: tuple[float, float] = (0.0, 0.0)
+    """Position of the terrain origin (spawn location) relative to the mesh center (in m). Defaults to (0.0, 0.0)."""
+
+
+@configclass
 class MeshPyramidStairsTerrainCfg(SubTerrainBaseCfg):
     """Configuration for a pyramid stair mesh terrain."""
 

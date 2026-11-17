@@ -254,7 +254,8 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     obs = env.get_observations()
 
     # Set up viewport camera to track the robot
-    if args_cli.follow_robot:
+    # (skipped if the task config already defines a robot-following camera)
+    if args_cli.follow_robot and env.unwrapped.cfg.viewer.origin_type != "asset_root":
         vcc = env.unwrapped.viewport_camera_controller
         vcc.update_view_to_asset_root("robot")
         # vcc.set_view_env_index(0)  # Track environment 0

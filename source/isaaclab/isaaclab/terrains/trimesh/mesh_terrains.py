@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import functools
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -46,6 +47,51 @@ def flat_terrain(
     plane_mesh = make_plane(cfg.size, 0.0, center_zero=False)
     # return the tri-mesh and the position
     return [plane_mesh], np.array(origin)
+
+
+@functools.cache
+def _load_mesh_file(file_path: str) -> trimesh.Trimesh:
+    return trimesh.load_mesh(file_path, force="mesh")
+
+
+def mesh_file_terrain(
+    difficulty: float, cfg: mesh_terrains_cfg.MeshFileTerrainCfg
+) -> tuple[list[trimesh.Trimesh], np.ndarray]:
+    """Generate a terrain from a mesh file (e.g. a ``.obj`` map exported from Blender).
+
+    The mesh is expected to be expressed in a frame whose 2D origin is the center of the map. It is placed at the
+    center of the sub-terrain and a flat ground plane at zero height is added below it, so areas that are not
+    covered by the mesh (or meshes without a floor) remain walkable.
+
+    The terrain origin is placed at :attr:`MeshFileTerrainCfg.origin_xy` (in the mesh frame), at the height of the
+    highest mesh surface at that location.
+
+    Note:
+        The :obj:`difficulty` parameter is ignored for this terrain.
+
+    Args:
+        difficulty: The difficulty of the terrain. This is a value between 0 and 1.
+        cfg: The configuration for the terrain.
+
+    Returns:
+        A tuple containing the tri-mesh of the terrain and the origin of the terrain (in m).
+    """
+    mesh = _load_mesh_file(cfg.file_path).copy()
+    transform = np.eye(4)
+    transform[0:3, -1] = cfg.size[0] / 2.0, cfg.size[1] / 2.0, cfg.height_offset
+    mesh.apply_transform(transform)
+    ground_mesh = make_plane(cfg.size, 0.0, center_zero=False)
+
+    # terrain origin: the highest surface (mesh or ground) at the requested location
+    origin = np.array([cfg.size[0] / 2.0 + cfg.origin_xy[0], cfg.size[1] / 2.0 + cfg.origin_xy[1], 0.0])
+    ray_start = np.array([[origin[0], origin[1], mesh.bounds[1, 2] + 1.0]])
+    hits, _, _ = trimesh.ray.ray_triangle.RayMeshIntersector(mesh).intersects_location(
+        ray_start, np.array([[0.0, 0.0, -1.0]])
+    )
+    if len(hits) > 0:
+        origin[2] = max(0.0, float(hits[:, 2].max()))
+
+    return [ground_mesh, mesh], origin
 
 
 def pyramid_stairs_terrain(
