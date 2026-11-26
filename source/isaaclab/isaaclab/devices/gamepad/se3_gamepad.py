@@ -19,6 +19,7 @@ import carb
 import omni
 
 from ..device_base import DeviceBase, DeviceCfg
+from .gamepad_mappings import register_gamepad_mappings
 
 
 class Se3Gamepad(DeviceBase):
@@ -73,6 +74,7 @@ class Se3Gamepad(DeviceBase):
         # acquire omniverse interfaces
         self._appwindow = omni.appwindow.get_default_app_window()
         self._input = carb.input.acquire_input_interface()
+        register_gamepad_mappings()
         self._gamepad = self._appwindow.get_gamepad(0)
         # note: Use weakref on callbacks to ensure that this object can be deleted when its destructor is called
         self._gamepad_sub = self._input.subscribe_to_gamepad_events(
