@@ -3,6 +3,7 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
+from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.utils import configclass
 
@@ -65,7 +66,7 @@ class NXPFlatEnvCfg_PLAY(NXPFlatEnvCfg):
         self.observations.proprioceptive.enable_corruption = False
 
         # commands
-        self.use_teleop = False
+        self.use_teleop = True
         if not self.use_teleop:
             return
 
@@ -94,4 +95,13 @@ class NXPFlatEnvCfg_PLAY(NXPFlatEnvCfg):
         # press the gamepad reset button (cfg.reset_button, default "B") to reset the environment
         self.terminations.gamepad_reset = DoneTerm(
             func=mdp.gamepad_reset, params={"command_name": "base_velocity"}, time_out=True
+        )
+
+        # press the gamepad push button (cfg.push_button, default "X") to push the robot; polled every step
+        self.events.gamepad_push = EventTerm(
+            func=mdp.gamepad_push,
+            mode="interval",
+            interval_range_s=(0.0, 0.0),
+            is_global_time=True,
+            params={"command_name": "base_velocity", "velocity_range": {"x": (-1.0, 1.0), "y": (-1.0, 1.0)}},
         )

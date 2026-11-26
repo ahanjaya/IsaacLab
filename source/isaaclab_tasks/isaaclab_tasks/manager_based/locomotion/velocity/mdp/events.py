@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Literal
 import torch
 
 from isaaclab.assets import Articulation
-from isaaclab.envs.mdp.events import _randomize_prop_by_op
+from isaaclab.envs.mdp.events import _randomize_prop_by_op, push_by_setting_velocity
 from isaaclab.managers import SceneEntityCfg
 
 if TYPE_CHECKING:
@@ -103,3 +103,24 @@ def randomize_joint_friction_model(
                     distribution=distribution,
                 )[env_ids][:, actuator_joint_ids]
                 actuator.friction_dynamic[env_ids[:, None], actuator_joint_ids] = friction
+
+
+def gamepad_push(
+    env: ManagerBasedEnv,
+    env_ids: torch.Tensor | None,
+    velocity_range: dict[str, tuple[float, float]],
+    command_name: str = "base_velocity",
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+):
+    """Push the robot when the gamepad push button was pressed.
+
+    Meant to be used as an ``interval`` event with ``interval_range_s=(0.0, 0.0)`` and ``is_global_time=True`` so the
+    button is polled every step. Requires the command term ``command_name`` to be a
+    :class:`Se2GamepadVelocityCommand` with ``push_button`` set.
+    """
+    command_term = env.command_manager.get_term(command_name)
+    if not (hasattr(command_term, "consume_push_request") and command_term.consume_push_request()):
+        return
+    if env_ids is None:
+        env_ids = torch.arange(env.scene.num_envs, device=env.device)
+    push_by_setting_velocity(env, env_ids, velocity_range, asset_cfg)

@@ -543,6 +543,15 @@ class NXPRoughEnvCfg_PLAY(NXPRoughEnvCfg):
             func=mdp.gamepad_reset, params={"command_name": "base_velocity"}, time_out=True
         )
 
+        # press the gamepad push button (cfg.push_button, default "X") to push the robot; polled every step
+        self.events.gamepad_push = EventTerm(
+            func=mdp.gamepad_push,
+            mode="interval",
+            interval_range_s=(0.0, 0.0),
+            is_global_time=True,
+            params={"command_name": "base_velocity", "velocity_range": {"x": (-1.0, 1.0), "y": (-1.0, 1.0)}},
+        )
+
         # spawn on a random terrain (type and level) on every reset, including the gamepad reset
         self.curriculum.terrain_levels = None
         self.curriculum.random_terrain = CurrTerm(func=mdp.random_terrain_origin)

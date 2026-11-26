@@ -63,21 +63,23 @@ class Se2GamepadVelocityCommand(UniformVelocityCommand):
         # Create gamepad device
         self._initialize_gamepad()
 
-        # Reset button: set a flag on press; consumed by the `gamepad_reset` termination term
+        # Action buttons: set a flag on press; consumed by the `gamepad_reset` termination term
+        # and the `gamepad_push` event term respectively
         self._reset_requested = False
-        self._reset_button_pressed = False
-        self._reset_button_sub = None
-        if self.cfg.reset_button is not None:
-            self._subscribe_reset_button()
+        self._push_requested = False
+        self._button_pressed: dict = {}
+        self._button_sub = None
+        if self.cfg.reset_button is not None or self.cfg.push_button is not None:
+            self._subscribe_buttons()
 
         # Initialize command to zero
         self.vel_command_b.zero_()
 
     def __del__(self):
-        """Unsubscribe from the reset button events."""
-        if getattr(self, "_reset_button_sub", None) is not None:
-            self._reset_input.unsubscribe_to_gamepad_events(self._reset_gamepad, self._reset_button_sub)
-            self._reset_button_sub = None
+        """Unsubscribe from the gamepad button events."""
+        if getattr(self, "_button_sub", None) is not None:
+            self._button_input.unsubscribe_to_gamepad_events(self._button_gamepad, self._button_sub)
+            self._button_sub = None
         super().__del__()
 
     def __str__(self) -> str:
@@ -195,27 +197,39 @@ class Se2GamepadVelocityCommand(UniformVelocityCommand):
         self._reset_requested = False
         return requested
 
-    def _subscribe_reset_button(self):
-        """Subscribe to gamepad events and latch a reset request on the reset button's press edge."""
+    def consume_push_request(self) -> bool:
+        """Return True once if the push button was pressed since the last call."""
+        requested = self._push_requested
+        self._push_requested = False
+        return requested
+
+    def _subscribe_buttons(self):
+        """Subscribe to gamepad events and latch requests on the action buttons' press edges."""
         import carb.input
         import omni.appwindow
 
-        self._reset_button_input = getattr(carb.input.GamepadInput, self.cfg.reset_button)
-        self._reset_input = carb.input.acquire_input_interface()
-        self._reset_gamepad = omni.appwindow.get_default_app_window().get_gamepad(0)
+        # carb gamepad input -> (button name, action label, request flag attribute)
+        self._button_actions = {}
+        for button, label in ((self.cfg.reset_button, "reset"), (self.cfg.push_button, "push")):
+            if button is not None:
+                self._button_actions[getattr(carb.input.GamepadInput, button)] = (button, label, f"_{label}_requested")
+        self._button_input = carb.input.acquire_input_interface()
+        self._button_gamepad = omni.appwindow.get_default_app_window().get_gamepad(0)
         obj = weakref.proxy(self)
-        self._reset_button_sub = self._reset_input.subscribe_to_gamepad_events(
-            self._reset_gamepad, lambda event, *args: obj._on_reset_button_event(event)
+        self._button_sub = self._button_input.subscribe_to_gamepad_events(
+            self._button_gamepad, lambda event, *args: obj._on_button_event(event)
         )
-        omni.log.info(f"Gamepad reset button: {self.cfg.reset_button}")
+        omni.log.info(f"Gamepad buttons: reset={self.cfg.reset_button}, push={self.cfg.push_button}")
 
-    def _on_reset_button_event(self, event) -> bool:
-        if event.input == self._reset_button_input:
+    def _on_button_event(self, event) -> bool:
+        action = self._button_actions.get(event.input)
+        if action is not None:
+            button, label, flag = action
             pressed = event.value > 0.5
-            if pressed and not self._reset_button_pressed:
-                self._reset_requested = True
-                print(f"[Se2GamepadVelocityCommand] Reset requested via gamepad button '{self.cfg.reset_button}'.")
-            self._reset_button_pressed = pressed
+            if pressed and not self._button_pressed.get(button, False):
+                setattr(self, flag, True)
+                print(f"[Se2GamepadVelocityCommand] {label.capitalize()} requested via gamepad button '{button}'.")
+            self._button_pressed[button] = pressed
         return True
 
 
@@ -243,6 +257,10 @@ class Se2GamepadVelocityCommandCfg(UniformVelocityCommandCfg):
     reset_button: str | None = "B"
     """Name of the ``carb.input.GamepadInput`` button that requests an environment reset (e.g. "A", "B", "X", "Y",
     "MENU1", "MENU2"). Requires the ``gamepad_reset`` termination term. Set to None to disable. Defaults to "B"."""
+
+    push_button: str | None = "X"
+    """Name of the ``carb.input.GamepadInput`` button that pushes the robot. Requires the ``gamepad_push`` event
+    term. Set to None to disable. Defaults to "X"."""
 
     # Override some defaults for teleop use
     resampling_time_range: tuple[float, float] = (0.0, 0.0)  # No automatic resampling for teleop
