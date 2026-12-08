@@ -72,6 +72,71 @@ NXP_ELBOW_JOINT_NAMES = list(NXP_ELBOW_POLY_COEFFS.keys())
 # GAC (Grid Adaptive Config)
 NXP_GAC_CFG = mdp.GridAdaptiveConfig()
 
+##
+# Reward joint / body groups (gait-shaping rewards ported from the PIONH whole-body slope config)
+##
+
+# legs in [left x 5, right x 5] order, matching NXP_STOP_POSE_TOLERANCE
+NXP_LEG_JOINTS = [
+    f"{side}_{j}_joint"
+    for side in ("left", "right")
+    for j in ("hip_pitch", "hip_roll", "hip_yaw", "knee", "ankle_pitch")
+]
+NXP_ANKLE_ROLL_JOINTS = ["left_ankle_roll_joint", "right_ankle_roll_joint"]
+NXP_ARM_JOINT_TYPES = ("shoulder_pitch", "shoulder_roll", "shoulder_yaw", "elbow", "wrist_yaw")
+# [left x 5, right x 5]: mirror pairs i <-> i + 5
+NXP_ARM_JOINTS = [f"{side}_{j}_joint" for side in ("left", "right") for j in NXP_ARM_JOINT_TYPES]
+NXP_FEET = ["left_feet_link", "right_feet_link"]
+NXP_FEET_CFG = SceneEntity("robot", body_names=NXP_FEET, preserve_order=True)
+NXP_FEET_CONTACT_CFG = SceneEntity("contact_forces", body_names=NXP_FEET, preserve_order=True)
+
+##
+# Gait / geometry knobs
+##
+
+# cadence: steps per second (both feet together); the swing lasts GAIT_SWING_FRACTION of a step
+GAIT_STEP_FREQ_HZ = 3.5
+GAIT_SWING_FRACTION = 0.80
+GAIT_SWING_TIME = GAIT_SWING_FRACTION / GAIT_STEP_FREQ_HZ
+GAIT_SWING_TOL = 0.02  # s, free band around the target swing time
+# sole height the swing foot should reach, and the free band above it
+FOOT_LIFT_HEIGHT = 0.06
+FOOT_LIFT_TOL = 0.01
+# knee flexion rewarded during the swing; NXP knees are mirrored (the left knee bends negative)
+SWING_KNEE_TARGET = 0.72
+NXP_KNEE_FLEXION_SIGNS = (-1.0, 1.0)
+# measured at the default standing pose: the feet_link origin is 0.080 m above the sole,
+# the feet are 0.270 m apart (base y axis) and the pelvis stands at ~0.745 m
+FOOT_HEIGHT_OFFSET = 0.080
+STANCE_WIDTH = 0.270
+BASE_HEIGHT_TARGET = 0.75
+# walking foot-spacing band: crossing guard / linear minimum / maximum, relaxed under a lateral command
+FEET_MIN_SEPARATION = STANCE_WIDTH - 0.06
+FEET_WIDTH_MIN = STANCE_WIDTH - 0.02
+FEET_MAX_SEPARATION = STANCE_WIDTH + 0.02
+FEET_WIDTH_VY_FADE = 0.10
+FEET_SIDE_MAX_RELAX = 0.12
+FEET_SIDE_MIN_RELAX = 0.04
+# turning relaxes the yaw shaping between these |wz_cmd| [rad/s]
+TURN_RELAX_START = 0.02
+TURN_RELAX_FULL = 0.15
+# default-pose tolerance per leg joint (NXP_LEG_JOINTS order)
+NXP_STOP_POSE_TOLERANCE = (0.04, 0.02, 0.06, 0.05, 0.04) * 2
+# iteration window over which the contact-free foot clearance ramps in
+FOOT_CLEARANCE_VEL_RAMP_ITERS = (1500, 3000)
+# action penalties of the joints outside legs + shoulder pitch are scaled down
+NXP_ACTION_PENALTY_WEIGHTS = {
+    f".*_{j}_joint": 0.25 for j in ("ankle_roll", "shoulder_roll", "shoulder_yaw", "elbow", "wrist_yaw")
+}
+# upper-body shaping per joint type: (L1 dev weight, free band [rad], squared excess weight, joint vel weight)
+NXP_UPPER_SHAPING = {
+    "shoulder_pitch": (0.20, 0.12, 5.0, 0.002),
+    "shoulder_roll": (0.50, 0.04, 10.0, 0.005),
+    "shoulder_yaw": (0.50, 0.04, 10.0, 0.005),
+    "elbow": (0.30, 0.10, 5.0, 0.003),
+    "wrist_yaw": (1.00, 0.03, 10.0, 0.010),
+}
+
 
 @configclass
 class NXPActions(ActionsCfg):
@@ -90,107 +155,425 @@ class NXPActions(ActionsCfg):
 
 @configclass
 class NXPRewards(RewardsCfg):
-    """Reward terms for the MDP."""
+    """Reward terms for the MDP (gait shaping ported from the PIONH whole-body slope config)."""
 
-    termination_penalty = RewTerm(func=mdp.is_terminated, weight=-200.0)
+    # -- task / safety
+    termination_penalty = RewTerm(func=mdp.is_terminated, weight=-1000.0)
     track_lin_vel_xy_exp = RewTerm(
-        func=mdp.track_lin_vel_xy_yaw_frame_exp,
-        weight=1.0,
-        params={"command_name": "base_velocity", "std": 0.5},
+        func=mdp.track_lin_vel_xy_exp, weight=3.0, params={"command_name": "base_velocity", "std": 0.25}
     )
     track_ang_vel_z_exp = RewTerm(
-        func=mdp.track_ang_vel_z_world_exp,
-        weight=2.0,
-        params={"command_name": "base_velocity", "std": 0.5},
+        func=mdp.track_ang_vel_z_exp, weight=3.0, params={"command_name": "base_velocity", "std": 0.25}
     )
-    feet_air_time = RewTerm(
-        func=mdp.feet_air_time_berkeley,
-        weight=2.0,
-        params={
-            "sensor_cfg": SceneEntity("contact_forces", body_names=".*ankle_roll_link"),
-            "command_name": "base_velocity",
-            "threshold_min": 0.2,
-            "threshold_max": 0.5,
-        },
+    lin_vel_overspeed = RewTerm(
+        func=mdp.lin_vel_overspeed_penalty,
+        weight=-4.0,
+        params={"command_name": "base_velocity", "margin": 0.05, "min_cmd": 0.05},
     )
-    feet_slide = RewTerm(
-        func=mdp.feet_slide,
-        weight=-0.1,
-        params={
-            "sensor_cfg": SceneEntity("contact_forces", body_names=".*_ankle_roll_link"),
-            "asset_cfg": SceneEntity("robot", body_names=".*_ankle_roll_link"),
-        },
-    )
-    feet_swing_height = RewTerm(
-        func=mdp.feet_swing_peak_height,
-        weight=-10.0,
-        params={
-            "command_name": "base_velocity",
-            "target_height": 0.10,
-            # ankle roll link origin is 0.08 m above the sole when standing
-            "foot_offset": 0.08,
-            "asset_cfg": SceneEntity("robot", body_names=".*_ankle_roll_link", preserve_order=True),
-            "contact_sensor_cfg": SceneEntity("contact_forces", body_names=".*_ankle_roll_link", preserve_order=True),
-            "sensor_cfg": SceneEntity("height_scanner"),
-            "foot_radius": 0.1,
-            # stairs need peaks above the target, so only penalize too low swings
-            "overshoot_weight": 0.0,
-        },
-    )
-    feet_flat = RewTerm(
-        func=mdp.feet_flat_contact,
-        weight=-1.0,
-        params={
-            "asset_cfg": SceneEntity("robot", body_names=".*_ankle_roll_link", preserve_order=True),
-            "contact_sensor_cfg": SceneEntity("contact_forces", body_names=".*_ankle_roll_link", preserve_order=True),
-            "sensor_cfg": SceneEntity("height_scanner"),
-        },
-    )
-
-    # Penalize all joint limits
     dof_pos_limits = RewTerm(
         func=mdp.joint_pos_limits,
         weight=-1.0,
-        params={"asset_cfg": SceneEntity("robot", joint_names=[".*_joint"])},
+        params={"asset_cfg": SceneEntity("robot", joint_names=[".*_ankle.*"] + NXP_ARM_JOINTS)},
     )
-    # Penalize deviation from default of the joints that are not essential for locomotion
-    joint_deviation_hip = RewTerm(
-        func=mdp.joint_deviation_l1,
-        weight=-0.1,
-        params={"asset_cfg": SceneEntity("robot", joint_names=[".*_hip_.*"])},
-    )
-    joint_deviation_knee = RewTerm(
-        func=mdp.joint_deviation_l1,
-        weight=-0.1,
-        params={"asset_cfg": SceneEntity("robot", joint_names=[".*_knee_.*"])},
-    )
-    joint_deviation_ankle = RewTerm(
-        func=mdp.joint_deviation_l1,
-        weight=-0.1,
-        params={"asset_cfg": SceneEntity("robot", joint_names=[".*_ankle_.*"])},
-    )
-    joint_deviation_arms = RewTerm(
-        func=mdp.joint_deviation_l1,
-        weight=-0.1,
-        params={"asset_cfg": SceneEntity("robot", joint_names=[".*_shoulder_.*", ".*_elbow_.*", ".*_wrist_yaw_.*"])},
+    ankle_torque_saturation = RewTerm(
+        func=mdp.applied_torque_limits,
+        weight=-0.002,
+        params={"asset_cfg": SceneEntity("robot", joint_names=[".*_ankle_pitch_joint", ".*_ankle_roll_joint"])},
     )
 
-    # Upright posture: L1 keeps a gradient near zero tilt, so the policy cannot lean to accelerate
-    # roll and pitch are penalized separately so the pitch term alone sets the lean target
-    base_roll_l1 = RewTerm(func=mdp.base_roll_l1, weight=-2.0)
-    base_pitch_l1 = RewTerm(
-        func=mdp.base_pitch_cmd_l1,
-        weight=-2.0,
-        # lean forward on backward commands to counter the backward lean seen on hardware
-        params={"command_name": "base_velocity", "backward_lean": math.radians(3.0), "vel_ref": 0.5},
-    )
+    # -- base motion / orientation
+    lin_vel_z_l2 = RewTerm(func=mdp.lin_vel_z_l2, weight=-1.0)
+    flat_orientation_l2 = RewTerm(func=mdp.flat_orientation_l2, weight=-2.5)
     base_height_l2 = RewTerm(
-        func=mdp.base_height_l2,
-        weight=-10.0,
-        params={"target_height": 0.85},
+        func=mdp.clean_base_height_l2,
+        weight=-2.0,
+        params={"target_height": BASE_HEIGHT_TARGET, "asset_cfg": SceneEntity("robot")},
+    )
+    base_roll_rate = RewTerm(func=mdp.base_roll_rate_l2, weight=-1.0)
+    base_roll_angle = RewTerm(func=mdp.base_roll_angle_l1, weight=-3.0)
+    torso_tilt_excess = RewTerm(
+        func=mdp.torso_tilt_excess_penalty, weight=-3.0, params={"tolerance": 0.03, "scale": 0.10}
     )
 
-    smoothness_rate = RewTerm(func=mdp.smoothness_rate_l2, weight=-0.001)
+    # -- action smoothness (smoothness terms ramp in with the iteration curriculum)
+    action_l2 = RewTerm(func=mdp.action_l2_w, weight=-0.001, params={"joint_weights": NXP_ACTION_PENALTY_WEIGHTS})
+    action_rate_l2 = RewTerm(
+        func=mdp.action_rate_l2_w, weight=-0.15, params={"joint_weights": NXP_ACTION_PENALTY_WEIGHTS}
+    )
+    action_smooth = RewTerm(
+        func=mdp.action_second_diff_l2, weight=-0.30, params={"joint_weights": NXP_ACTION_PENALTY_WEIGHTS}
+    )
+    ankle_action_rate = RewTerm(
+        func=mdp.action_rate_l2_joints_w,
+        weight=-0.30,
+        params={
+            "joint_names": [".*_ankle_pitch_joint", ".*_ankle_roll_joint"],
+            "joint_weights": NXP_ACTION_PENALTY_WEIGHTS,
+        },
+    )
+    dof_acc_l2 = RewTerm(func=mdp.joint_acc_l2_cur, weight=-8.0e-6)
+
+    # -- stop -> default pose
+    standing_double_support = RewTerm(
+        func=mdp.standing_double_support_penalty,
+        weight=-1.5,
+        params={"command_name": "base_velocity", "sensor_cfg": NXP_FEET_CONTACT_CFG},
+    )
+    standing_ang_vel_xy = RewTerm(
+        func=mdp.standing_ang_vel_xy_penalty, weight=-0.5, params={"command_name": "base_velocity"}
+    )
+    standing_flat_orientation = RewTerm(
+        func=mdp.standing_flat_orientation_penalty, weight=-2.0, params={"command_name": "base_velocity"}
+    )
+    standing_joint_velocity = RewTerm(
+        func=mdp.standing_joint_velocity_penalty,
+        weight=-0.03,
+        params={
+            "command_name": "base_velocity",
+            "asset_cfg": SceneEntity("robot", joint_names=NXP_LEG_JOINTS, preserve_order=True),
+        },
+    )
+    stop_default_pose = RewTerm(
+        func=mdp.stop_default_pose_penalty,
+        weight=-6.0,
+        params={
+            "command_name": "base_velocity",
+            "joint_tolerance": NXP_STOP_POSE_TOLERANCE,
+            "asset_cfg": SceneEntity("robot", joint_names=NXP_LEG_JOINTS, preserve_order=True),
+        },
+    )
+    stop_pose_l1 = RewTerm(
+        func=mdp.stop_pose_l1_penalty,
+        weight=-3.0,
+        params={
+            "command_name": "base_velocity",
+            "joint_tolerance": NXP_STOP_POSE_TOLERANCE + (0.02, 0.02),
+            "asset_cfg": SceneEntity("robot", joint_names=NXP_LEG_JOINTS + NXP_ANKLE_ROLL_JOINTS, preserve_order=True),
+        },
+    )
+    upper_stop_default_pose = RewTerm(
+        func=mdp.stop_default_pose_penalty,
+        weight=-3.0,
+        params={
+            "command_name": "base_velocity",
+            "joint_tolerance": (0.05,) * len(NXP_ARM_JOINTS) + (0.03, 0.03),
+            "asset_cfg": SceneEntity("robot", joint_names=NXP_ARM_JOINTS + NXP_ANKLE_ROLL_JOINTS, preserve_order=True),
+        },
+    )
+    stand_base_velocity = RewTerm(
+        func=mdp.stand_base_velocity_penalty,
+        weight=-2.0,
+        params={"command_name": "base_velocity", "asset_cfg": SceneEntity("robot")},
+    )
+    stand_foot_motion = RewTerm(
+        func=mdp.stand_foot_motion_penalty,
+        weight=-0.3,
+        params={"command_name": "base_velocity", "asset_cfg": NXP_FEET_CFG, "max_speed": 1.0},
+    )
+    stop_stance_width = RewTerm(
+        func=mdp.stop_stance_width_penalty,
+        weight=-1.5,
+        params={
+            "command_name": "base_velocity",
+            "target_separation": STANCE_WIDTH,
+            "tolerance": 0.015,
+            "error_scale": 0.10,
+            "asset_cfg": NXP_FEET_CFG,
+        },
+    )
+    stop_width_l1 = RewTerm(
+        func=mdp.stop_width_l1_penalty,
+        weight=-3.0,
+        params={
+            "command_name": "base_velocity",
+            "target_separation": STANCE_WIDTH,
+            "tolerance": 0.015,
+            "error_scale": 0.10,
+            "asset_cfg": NXP_FEET_CFG,
+        },
+    )
+
+    # -- gait: air time, cadence, symmetry, clearance
+    feet_air_time = RewTerm(
+        func=mdp.motion_weighted_feet_air_time_positive_biped,
+        weight=1.2,
+        params={"command_name": "base_velocity", "threshold": GAIT_SWING_TIME, "sensor_cfg": NXP_FEET_CONTACT_CFG},
+    )
+    excessive_air_time = RewTerm(
+        func=mdp.excessive_air_time_penalty,
+        weight=-0.5,
+        params={"max_air_time": GAIT_SWING_TIME + 0.05, "sensor_cfg": NXP_FEET_CONTACT_CFG},
+    )
+    swing_duration = RewTerm(
+        func=mdp.swing_duration_penalty,
+        weight=-2.5,
+        params={
+            "command_name": "base_velocity",
+            "target_time": GAIT_SWING_TIME,
+            "tolerance": GAIT_SWING_TOL,
+            "sensor_cfg": NXP_FEET_CONTACT_CFG,
+        },
+    )
+    gait_symmetry = RewTerm(
+        func=mdp.gait_symmetry_penalty,
+        weight=-1.5,
+        params={"command_name": "base_velocity", "norm_time": GAIT_SWING_TIME, "sensor_cfg": NXP_FEET_CONTACT_CFG},
+    )
+    stuck_stance = RewTerm(
+        func=mdp.stuck_stance_penalty,
+        weight=-2.0,
+        params={"command_name": "base_velocity", "sensor_cfg": NXP_FEET_CONTACT_CFG, "max_stance_time": 0.25},
+    )
+    foot_lift_diff = RewTerm(
+        func=mdp.foot_height_difference_reward,
+        weight=3.0,
+        params={"command_name": "base_velocity", "target": FOOT_LIFT_HEIGHT, "asset_cfg": NXP_FEET_CFG},
+    )
+    foot_clearance_vel = RewTerm(
+        func=mdp.foot_clearance_velocity_penalty,
+        weight=-0.5,
+        params={
+            "command_name": "base_velocity",
+            "target_height": FOOT_LIFT_HEIGHT,
+            "foot_height_offset": FOOT_HEIGHT_OFFSET,
+            "tanh_mult": 2.0,
+            "upper_tol": FOOT_LIFT_TOL,
+            "ramp_start_step": FOOT_CLEARANCE_VEL_RAMP_ITERS[0] * mdp.STEPS_PER_ITER,
+            "ramp_end_step": FOOT_CLEARANCE_VEL_RAMP_ITERS[1] * mdp.STEPS_PER_ITER,
+            "asset_cfg": NXP_FEET_CFG,
+        },
+    )
+    swing_foot_clearance = RewTerm(
+        func=mdp.swing_foot_clearance_penalty,
+        weight=-2.5,
+        params={
+            "command_name": "base_velocity",
+            "target_height": FOOT_LIFT_HEIGHT,
+            "foot_height_offset": FOOT_HEIGHT_OFFSET,
+            "min_air_time": 0.08,
+            "max_air_time": GAIT_SWING_TIME - 0.10,
+            "while_pushed": True,
+            "asset_cfg": NXP_FEET_CFG,
+            "sensor_cfg": NXP_FEET_CONTACT_CFG,
+        },
+    )
+    swing_foot_toe_down = RewTerm(
+        func=mdp.swing_foot_toe_down_penalty,
+        weight=-3.0,
+        params={
+            "command_name": "base_velocity",
+            "tolerance": 0.05,
+            "scale": 0.20,
+            "toe_down_sign": 1.0,
+            "asset_cfg": NXP_FEET_CFG,
+            "sensor_cfg": NXP_FEET_CONTACT_CFG,
+        },
+    )
+    # same term mirrored: toes pointing up in swing -> heel-first landing instead of a flat-foot touchdown
+    swing_foot_toe_up = RewTerm(
+        func=mdp.swing_foot_toe_down_penalty,
+        weight=-2.0,
+        params={
+            "command_name": "base_velocity",
+            "tolerance": 0.08,
+            "scale": 0.20,
+            "toe_down_sign": -1.0,
+            "asset_cfg": NXP_FEET_CFG,
+            "sensor_cfg": NXP_FEET_CONTACT_CFG,
+        },
+    )
+    soft_foot_landing = RewTerm(
+        func=mdp.soft_foot_landing_penalty,
+        weight=-0.5,
+        params={
+            "ground_height_threshold": 0.04,
+            "max_downward_speed": 0.30,
+            "foot_height_offset": FOOT_HEIGHT_OFFSET,
+            "asset_cfg": NXP_FEET_CFG,
+        },
+    )
+    swing_knee_flexion = RewTerm(
+        func=mdp.swing_knee_flexion_reward,
+        weight=1.2,
+        params={
+            "command_name": "base_velocity",
+            "target_angle": SWING_KNEE_TARGET,
+            "min_air_time": 0.02,
+            "max_air_time": GAIT_SWING_TIME + 0.05,
+            "sigma": 0.20,
+            "flexion_signs": NXP_KNEE_FLEXION_SIGNS,
+            "asset_cfg": SceneEntity("robot", joint_names=["left_knee_joint", "right_knee_joint"], preserve_order=True),
+            "sensor_cfg": NXP_FEET_CONTACT_CFG,
+        },
+    )
+
+    # -- feet geometry
+    feet_slide = RewTerm(
+        func=mdp.feet_slide,
+        weight=-0.8,
+        params={
+            "sensor_cfg": SceneEntity("contact_forces", body_names=".*_feet_link"),
+            "asset_cfg": SceneEntity("robot", body_names=".*_feet_link"),
+        },
+    )
+    # 1 - cos(tilt) ~ tilt^2 / 2 is tiny for small tilts, so the weight must be large (5 deg -> ~0.11 per foot)
+    stance_feet_flat = RewTerm(
+        func=mdp.stance_feet_tilt_penalty,
+        weight=-30.0,
+        params={"asset_cfg": NXP_FEET_CFG, "sensor_cfg": NXP_FEET_CONTACT_CFG},
+    )
+    feet_too_wide = RewTerm(
+        func=mdp.feet_too_wide_penalty,
+        weight=-3.0,
+        params={
+            "max_separation": FEET_MAX_SEPARATION,
+            "scale": 0.05,
+            "side_relax": FEET_SIDE_MAX_RELAX,
+            "vy_fade": FEET_WIDTH_VY_FADE,
+            "asset_cfg": NXP_FEET_CFG,
+        },
+    )
+    feet_width_l1 = RewTerm(
+        func=mdp.feet_width_l1_penalty,
+        weight=-3.0,
+        params={
+            "min_separation": FEET_WIDTH_MIN,
+            "scale": 0.10,
+            "command_name": "base_velocity",
+            "vy_fade": FEET_WIDTH_VY_FADE,
+            "asset_cfg": NXP_FEET_CFG,
+        },
+    )
+    feet_lateral_separation = RewTerm(
+        func=mdp.feet_signed_lateral_separation_penalty,
+        weight=-15.0,
+        params={
+            "min_separation": FEET_MIN_SEPARATION,
+            "side_relax": FEET_SIDE_MIN_RELAX,
+            "vy_fade": FEET_WIDTH_VY_FADE,
+            "asset_cfg": NXP_FEET_CFG,
+        },
+    )
+    feet_yaw_alignment = RewTerm(
+        func=mdp.feet_yaw_alignment_penalty,
+        weight=-2.0,
+        params={
+            "command_name": "base_velocity",
+            "relax_start": TURN_RELAX_START,
+            "relax_full": TURN_RELAX_FULL,
+            "turning_scale": 0.10,
+            "toe_out_deadband_deg": 2.0,
+            "toe_in_deadband_deg": 1.0,
+            "toe_in_weight_scale": 3.0,
+            "asset_cfg": NXP_FEET_CFG,
+        },
+    )
+
+    # -- leg joints
+    joint_deviation_hip = RewTerm(
+        func=mdp.joint_deviation_l1_slope,
+        weight=-0.8,
+        params={"asset_cfg": SceneEntity("robot", joint_names=[".*_hip_roll_joint"])},
+    )
+    joint_deviation_pitch = RewTerm(
+        func=mdp.joint_deviation_l1_slope,
+        weight=-0.1,
+        params={"asset_cfg": SceneEntity("robot", joint_names=[".*_hip_pitch_joint"])},
+    )
+    joint_deviation_yaw = RewTerm(
+        func=mdp.command_aware_hip_yaw_deviation_l1,
+        weight=-0.8,
+        params={
+            "command_name": "base_velocity",
+            "relax_start": TURN_RELAX_START,
+            "relax_full": TURN_RELAX_FULL,
+            "turning_scale": 0.10,
+            "asset_cfg": SceneEntity(
+                "robot", joint_names=["left_hip_yaw_joint", "right_hip_yaw_joint"], preserve_order=True
+            ),
+        },
+    )
+    knee_default_range = RewTerm(
+        func=mdp.stance_knee_default_penalty,
+        weight=-1.2,
+        params={
+            "tolerance": 0.08,
+            "asset_cfg": SceneEntity("robot", joint_names=["left_knee_joint", "right_knee_joint"], preserve_order=True),
+            "sensor_cfg": NXP_FEET_CONTACT_CFG,
+        },
+    )
+    ankle_pitch_default_range = RewTerm(
+        func=mdp.stance_ankle_pitch_default_penalty,
+        weight=-2.0,
+        params={
+            "tolerance": 0.06,
+            "asset_cfg": SceneEntity(
+                "robot", joint_names=["left_ankle_pitch_joint", "right_ankle_pitch_joint"], preserve_order=True
+            ),
+            "sensor_cfg": NXP_FEET_CONTACT_CFG,
+        },
+    )
+    ankle_roll_dev = RewTerm(
+        func=mdp.joint_deviation_l1_slope,
+        weight=-0.5,
+        params={"asset_cfg": SceneEntity("robot", joint_names=NXP_ANKLE_ROLL_JOINTS, preserve_order=True)},
+    )
+    hip_roll_lean = RewTerm(
+        func=mdp.hip_roll_lean_penalty,
+        weight=-0.5,
+        params={
+            "command_name": "base_velocity",
+            "tol": 0.06,
+            "scale": 0.05,
+            "tau_s": 0.6,
+            "asset_cfg": SceneEntity(
+                "robot", joint_names=["left_hip_roll_joint", "right_hip_roll_joint"], preserve_order=True
+            ),
+        },
+    )
+    hip_pitch_asym = RewTerm(
+        func=mdp.hip_pitch_offset_asym_penalty,
+        weight=-1.0,
+        params={
+            "command_name": "base_velocity",
+            "tol": 0.035,
+            "scale": 0.05,
+            "tau_s": 0.8,
+            "turning_scale": 0.3,
+            "relax_start": TURN_RELAX_START,
+            "relax_full": TURN_RELAX_FULL,
+            "asset_cfg": SceneEntity(
+                "robot", joint_names=["left_hip_pitch_joint", "right_hip_pitch_joint"], preserve_order=True
+            ),
+        },
+    )
+
+    # -- upper body (per-joint-type dev / excess / vel terms are added in NXPRoughEnvCfg.__post_init__)
+    arm_asym = RewTerm(
+        func=mdp.arm_asymmetry_penalty,
+        weight=-0.5,
+        params={"asset_cfg": SceneEntity("robot", joint_names=NXP_ARM_JOINTS, preserve_order=True)},
+    )
+    upper_torque = RewTerm(
+        func=mdp.applied_torque_l2,
+        weight=-1.0e-4,
+        params={"asset_cfg": SceneEntity("robot", joint_names=NXP_ARM_JOINTS, preserve_order=True)},
+    )
+    arm_swing = RewTerm(
+        func=mdp.arm_swing_reward,
+        weight=0.3,
+        params={
+            "hip_cfg": SceneEntity(
+                "robot", joint_names=["left_hip_pitch_joint", "right_hip_pitch_joint"], preserve_order=True
+            ),
+            "arm_cfg": SceneEntity(
+                "robot", joint_names=["left_shoulder_pitch_joint", "right_shoulder_pitch_joint"], preserve_order=True
+            ),
+            "arm_clip": 0.8,
+            "hip_clip": 1.0,
+            "min_speed": 0.10,
+        },
+    )
 
 
 @configclass
@@ -345,10 +728,12 @@ class NXPEvent(EventCfg):
 
 UNIFORM_VEL_CMD_CFG = mdp.UniformVelocityCommandCfg(
     asset_name="robot",
-    resampling_time_range=(10.0, 10.0),
-    rel_standing_envs=0.02,
-    rel_heading_envs=1.0,
-    heading_command=True,
+    # short resampling + many exact-zero commands: walk -> stop transitions are seen often
+    resampling_time_range=(2.0, 5.0),
+    rel_standing_envs=0.35,
+    # direct yaw-rate commands (heading control almost never produces a zero yaw command)
+    rel_heading_envs=0.0,
+    heading_command=False,
     heading_control_stiffness=0.5,
     debug_vis=True,
     ranges=mdp.UniformVelocityCommandCfg.Ranges(
@@ -401,8 +786,8 @@ class NXPRoughEnvCfg(LocomotionVelocityRoughEnvCfg):
         self.scene.robot = NXP_V1_HUMANOID_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
         self.scene.height_scanner.prim_path = "{ENV_REGEX_NS}/Robot/pelvis_link"
 
-        track_lin_vel_xy_std = 0.5
-        track_ang_vel_z_std = 0.5
+        track_lin_vel_xy_std = 0.25
+        track_ang_vel_z_std = 0.25
 
         # Commands
         if self.command_type == "gac":
@@ -443,32 +828,35 @@ class NXPRoughEnvCfg(LocomotionVelocityRoughEnvCfg):
         # interval
         self.events.push_robot.interval_range_s = (5.0, 10.0)
 
-        # Rewards inspired by isaac berkeley
+        # Rewards
         self.rewards.track_lin_vel_xy_exp.params["std"] = track_lin_vel_xy_std
         self.rewards.track_ang_vel_z_exp.params["std"] = track_ang_vel_z_std
-
-        self.rewards.track_lin_vel_xy_exp.weight = 1.0
-        self.rewards.track_ang_vel_z_exp.weight = 0.5
-        self.rewards.lin_vel_z_l2.weight = -2.0
-        # damps the pitch/roll transient when the gait starts
-        self.rewards.ang_vel_xy_l2.weight = -0.2
-        self.rewards.dof_pos_limits.weight = -1.0
-        self.rewards.dof_acc_l2 = None
-        self.rewards.dof_torques_l2.weight = -2.5e-5
-        self.rewards.dof_torques_l2.params["asset_cfg"] = SceneEntity("robot", joint_names=[".*_joint"])
-        self.rewards.action_rate_l2.weight = -0.01
-        self.rewards.feet_air_time.weight = 0.5
-        self.rewards.feet_slide.weight = -0.25
-        self.rewards.undesired_contacts.weight = -1.0
-        self.rewards.undesired_contacts.params["sensor_cfg"] = SceneEntity(
-            "contact_forces",
-            body_names=[".*_shoulder_roll_link", ".*_wrist_yaw_link", ".*_hip_yaw_link", "torso_link"],
-        )
-        self.rewards.joint_deviation_hip.weight = -0.2
-        self.rewards.joint_deviation_knee.weight = -0.01
-        self.rewards.joint_deviation_arms.weight = -0.1
-        # base height is measured against the terrain on rough ground
-        self.rewards.base_height_l2.params["sensor_cfg"] = SceneEntity("height_scanner")
+        # inherited terms that the gait-shaping reward set replaces
+        self.rewards.ang_vel_xy_l2 = None
+        self.rewards.dof_torques_l2 = None
+        self.rewards.undesired_contacts = None
+        # upper body: L1 pull to default, squared excess beyond a free band and joint velocity, per joint type
+        for joint_type, (dev, tol, excess, vel) in NXP_UPPER_SHAPING.items():
+            joints = SceneEntity(
+                "robot", joint_names=[f"left_{joint_type}_joint", f"right_{joint_type}_joint"], preserve_order=True
+            )
+            setattr(
+                self.rewards,
+                f"upper_{joint_type}_dev",
+                RewTerm(func=mdp.joint_deviation_l1, weight=-dev, params={"asset_cfg": joints}),
+            )
+            setattr(
+                self.rewards,
+                f"upper_{joint_type}_excess",
+                RewTerm(
+                    func=mdp.joint_deviation_excess_l2, weight=-excess, params={"tolerance": tol, "asset_cfg": joints}
+                ),
+            )
+            setattr(
+                self.rewards,
+                f"upper_{joint_type}_vel",
+                RewTerm(func=mdp.joint_vel_l2, weight=-vel, params={"asset_cfg": joints}),
+            )
 
         # Commands: lin_vel_y is sampled from the ranges
         self.commands.base_velocity.ranges.lin_vel_y = (-0.5, 0.5)

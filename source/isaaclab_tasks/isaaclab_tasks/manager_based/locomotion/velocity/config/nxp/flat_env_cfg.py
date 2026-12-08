@@ -33,20 +33,8 @@ class NXPFlatEnvCfg(NXPRoughEnvCfg):
         # no terrain curriculum
         self.curriculum.terrain_levels = None
 
-        # Rewards
-        self.rewards.lin_vel_z_l2.weight = -2.0
-        self.rewards.dof_torques_l2.weight = -2.5e-5
-        self.rewards.feet_air_time.weight = 0.5
-        self.rewards.flat_orientation_l2.weight = -5.0
-        self.rewards.ang_vel_xy_l2.weight = -0.2
-        self.rewards.base_roll_l1.weight = -2.0
-        self.rewards.base_pitch_l1.weight = -2.0
-        # flat terrain: measure height in world frame, there is no height scanner
-        self.rewards.base_height_l2.weight = -10.0
-        self.rewards.base_height_l2.params["sensor_cfg"] = None
-        self.rewards.feet_swing_height.params["sensor_cfg"] = None
-        self.rewards.feet_swing_height.params["overshoot_weight"] = 1.0
-        self.rewards.feet_flat.params["sensor_cfg"] = None
+        # Rewards: same gait-shaping set as rough; without a height scanner the ground-relative
+        # terms (base height, foot heights, foot tilt, slope tolerances) use the flat floor
 
 
 class NXPFlatEnvCfg_PLAY(NXPFlatEnvCfg):
