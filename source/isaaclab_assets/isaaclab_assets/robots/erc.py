@@ -72,111 +72,129 @@ NXP_V1_HUMANOID_CFG = ArticulationCfg(
     soft_joint_pos_limit_factor=0.9,
     actuators={
         "rs04": DCMotorCfg(
-            joint_names_expr=[".*_hip_pitch_.*", ".*_hip_roll_.*", ".*_knee_.*", ".*_ankle_pitch_.*"],
+            joint_names_expr=[".*_hip_pitch_.*", ".*_hip_roll_.*", ".*_knee_.*"],
             saturation_effort=120.0,
             effort_limit=120.0,
             velocity_limit=17.48,
             stiffness={
-                "left_hip_pitch_joint": 2999.7544,
-                "right_hip_pitch_joint": 2998.6531,
-                "left_hip_roll_joint": 2999.8499,
-                "right_hip_roll_joint": 2999.8149,
-                "left_knee_joint": 2998.0867,
-                "right_knee_joint": 2992.7515,
-                "left_ankle_pitch_joint": 2989.7522,
-                "right_ankle_pitch_joint": 2988.4546,
+                "left_hip_pitch_joint": 2999.3008,
+                "right_hip_pitch_joint": 2868.4709,
+                "left_hip_roll_joint": 2999.6914,
+                "right_hip_roll_joint": 2999.5156,
+                "left_knee_joint": 2765.7742,
+                "right_knee_joint": 2050.3604,
             },  # P gain in Nm/rad
             damping={
-                "left_hip_pitch_joint": 26.3391,
-                "right_hip_pitch_joint": 27.7255,
-                "left_hip_roll_joint": 27.7248,
-                "right_hip_roll_joint": 28.2316,
-                "left_knee_joint": 23.1373,
-                "right_knee_joint": 23.8175,
-                "left_ankle_pitch_joint": 20.1623,
-                "right_ankle_pitch_joint": 22.0971,
-            },
+                "left_hip_pitch_joint": 26.4761,
+                "right_hip_pitch_joint": 24.3541,
+                "left_hip_roll_joint": 26.5592,
+                "right_hip_roll_joint": 27.3066,
+                "left_knee_joint": 21.0791,
+                "right_knee_joint": 17.3776,
+            },  # D gain in Nm s/rad
             armature={
-                "left_hip_pitch_joint": 0.0155,
-                "right_hip_pitch_joint": 0.0307,
-                "left_hip_roll_joint": 0.0001,
-                "right_hip_roll_joint": 0.0002,
-                "left_knee_joint": 0.0600,
-                "right_knee_joint": 0.0382,
-                "left_ankle_pitch_joint": 0.0746,
-                "right_ankle_pitch_joint": 0.0744,
+                "left_hip_pitch_joint": 0.0190,
+                "right_hip_pitch_joint": 0.1451,
+                "left_hip_roll_joint": 0.0002,
+                "right_hip_roll_joint": 0.0003,
+                "left_knee_joint": 0.0732,
+                "right_knee_joint": 0.0012,
             },  # rotor inertia (kg m^2)
             friction={
-                "left_hip_pitch_joint": 0.3054,
-                "right_hip_pitch_joint": 0.0782,
-                "left_hip_roll_joint": 0.0194,
-                "right_hip_roll_joint": 0.0157,
-                "left_knee_joint": 0.3334,
-                "right_knee_joint": 0.4033,
-                "left_ankle_pitch_joint": 0.4694,
-                "right_ankle_pitch_joint": 0.4522,
+                "left_hip_pitch_joint": 0.3223,
+                "right_hip_pitch_joint": 0.0816,
+                "left_hip_roll_joint": 0.0364,
+                "right_hip_roll_joint": 0.0244,
+                "left_knee_joint": 0.3169,
+                "right_knee_joint": 0.4164,
             },  # static (Coulomb) friction coefficient (Nm)
             dynamic_friction={
-                "left_hip_pitch_joint": 0.3054,
-                "right_hip_pitch_joint": 0.0782,
-                "left_hip_roll_joint": 0.0194,
-                "right_hip_roll_joint": 0.0157,
-                "left_knee_joint": 0.3334,
-                "right_knee_joint": 0.4033,
-                "left_ankle_pitch_joint": 0.4694,
-                "right_ankle_pitch_joint": 0.4522,
+                "left_hip_pitch_joint": 0.3223,
+                "right_hip_pitch_joint": 0.0816,
+                "left_hip_roll_joint": 0.0364,
+                "right_hip_roll_joint": 0.0244,
+                "left_knee_joint": 0.3169,
+                "right_knee_joint": 0.4164,
             },  # dynamic friction coefficient (Nm); equal to static for Coulomb model
             viscous_friction={
-                "left_hip_pitch_joint": 0.9959,
-                "right_hip_pitch_joint": 2.2262,
-                "left_hip_roll_joint": 0.0246,
-                "right_hip_roll_joint": 0.0335,
-                "left_knee_joint": 1.5067,
-                "right_knee_joint": 1.8661,
-                "left_ankle_pitch_joint": 4.8783,
-                "right_ankle_pitch_joint": 2.6610,
+                "left_hip_pitch_joint": 0.8402,
+                "right_hip_pitch_joint": 4.2308,
+                "left_hip_roll_joint": 0.0401,
+                "right_hip_roll_joint": 0.0546,
+                "left_knee_joint": 1.7192,
+                "right_knee_joint": 0.1965,
             },  # viscous friction coefficient (Nm s/rad)
         ),
         "rs03": DCMotorCfg(
-            joint_names_expr=[".*_hip_yaw_.*", ".*_ankle_roll_.*"],
+            joint_names_expr=[".*_hip_yaw_.*", ".*_ankle_pitch_.*"],
             saturation_effort=60.0,
             effort_limit=60.0,
             velocity_limit=18.85,
             stiffness={
-                "left_hip_yaw_joint": 2998.8665,
-                "right_hip_yaw_joint": 1977.4078,
-                "left_ankle_roll_joint": 847.1395,
-                "right_ankle_roll_joint": 1393.1254,
+                "left_hip_yaw_joint": 2995.5203,
+                "right_hip_yaw_joint": 1175.4850,
+                "left_ankle_pitch_joint": 2988.5149,
+                "right_ankle_pitch_joint": 2986.5605,
             },  # P gain in Nm/rad
             damping={
-                "left_hip_yaw_joint": 25.1778,
-                "right_hip_yaw_joint": 21.6429,
-                "left_ankle_roll_joint": 3.7022,
-                "right_ankle_roll_joint": 8.1858,
+                "left_hip_yaw_joint": 24.2691,
+                "right_hip_yaw_joint": 13.0226,
+                "left_ankle_pitch_joint": 18.5761,
+                "right_ankle_pitch_joint": 22.9557,
             },  # D gain in Nm s/rad
             armature={
-                "left_hip_yaw_joint": 0.1008,
-                "right_hip_yaw_joint": 0.0887,
-                "left_ankle_roll_joint": 0.1333,
-                "right_ankle_roll_joint": 0.0489,
+                "left_hip_yaw_joint": 0.1187,
+                "right_hip_yaw_joint": 0.0164,
+                "left_ankle_pitch_joint": 0.0523,
+                "right_ankle_pitch_joint": 0.0688,
             },  # rotor inertia (kg m^2)
             friction={
-                "left_hip_yaw_joint": 0.3409,
-                "right_hip_yaw_joint": 0.0263,
-                "left_ankle_roll_joint": 0.2694,
-                "right_ankle_roll_joint": 0.3892,
+                "left_hip_yaw_joint": 0.2930,
+                "right_hip_yaw_joint": 0.0135,
+                "left_ankle_pitch_joint": 0.4794,
+                "right_ankle_pitch_joint": 0.4622,
             },  # static (Coulomb) friction coefficient (Nm)
             dynamic_friction={
-                "left_hip_yaw_joint": 0.3409,
-                "right_hip_yaw_joint": 0.0263,
-                "left_ankle_roll_joint": 0.2694,
-                "right_ankle_roll_joint": 0.3892,
+                "left_hip_yaw_joint": 0.2930,
+                "right_hip_yaw_joint": 0.0135,
+                "left_ankle_pitch_joint": 0.4794,
+                "right_ankle_pitch_joint": 0.4622,
             },  # dynamic friction coefficient (Nm); equal to static for Coulomb model
             viscous_friction={
-                "left_hip_yaw_joint": 1.1551,
-                "right_hip_yaw_joint": 0.7342,
-                "left_ankle_roll_joint": 2.6901,
-                "right_ankle_roll_joint": 2.0963,
+                "left_hip_yaw_joint": 2.0633,
+                "right_hip_yaw_joint": 0.2034,
+                "left_ankle_pitch_joint": 5.9737,
+                "right_ankle_pitch_joint": 1.8377,
+            },  # viscous friction coefficient (Nm s/rad)
+        ),
+        "rs06": DCMotorCfg(
+            joint_names_expr=[".*_ankle_roll.*"],
+            saturation_effort=36.0,
+            effort_limit=36.0,
+            velocity_limit=50.0,
+            stiffness={
+                "left_ankle_roll_joint": 559.1575,
+                "right_ankle_roll_joint": 884.7042,
+            },  # P gain in Nm/rad
+            damping={
+                "left_ankle_roll_joint": 2.4334,
+                "right_ankle_roll_joint": 3.3853,
+            },  # D gain in Nm s/rad
+            armature={
+                "left_ankle_roll_joint": 0.0616,
+                "right_ankle_roll_joint": 0.0103,
+            },  # rotor inertia (kg m^2)
+            friction={
+                "left_ankle_roll_joint": 0.2368,
+                "right_ankle_roll_joint": 0.3159,
+            },  # static (Coulomb) friction coefficient (Nm)
+            dynamic_friction={
+                "left_ankle_roll_joint": 0.2368,
+                "right_ankle_roll_joint": 0.3159,
+            },  # dynamic friction coefficient (Nm); equal to static for Coulomb model
+            viscous_friction={
+                "left_ankle_roll_joint": 1.6721,
+                "right_ankle_roll_joint": 2.6143,
             },  # viscous friction coefficient (Nm s/rad)
         ),
         "rs02": DCMotorCfg(
@@ -250,9 +268,18 @@ NXP_V1_HUMANOID_CFG = ArticulationCfg(
             saturation_effort=5.5,
             effort_limit=5.5,
             velocity_limit=50.00,
-            stiffness={"left_wrist_yaw_joint": 388.8442, "right_wrist_yaw_joint": 389.4861},  # P gain in Nm/rad
-            damping={"left_wrist_yaw_joint": 2.1758, "right_wrist_yaw_joint": 2.2008},  # D gain in Nm s/rad
-            armature={"left_wrist_yaw_joint": 0.0764, "right_wrist_yaw_joint": 0.0739},  # rotor inertia (kg m^2)
+            stiffness={
+                "left_wrist_yaw_joint": 388.8442,
+                "right_wrist_yaw_joint": 389.4861,
+            },  # P gain in Nm/rad
+            damping={
+                "left_wrist_yaw_joint": 2.1758,
+                "right_wrist_yaw_joint": 2.2008,
+            },  # D gain in Nm s/rad
+            armature={
+                "left_wrist_yaw_joint": 0.0764,
+                "right_wrist_yaw_joint": 0.0739,
+            },  # rotor inertia (kg m^2)
             friction={
                 "left_wrist_yaw_joint": 0.2435,
                 "right_wrist_yaw_joint": 0.2578,
