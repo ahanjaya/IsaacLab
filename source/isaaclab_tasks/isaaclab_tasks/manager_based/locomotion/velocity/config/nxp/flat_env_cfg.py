@@ -44,8 +44,8 @@ class NXPFlatEnvCfg(NXPRoughEnvCfg):
         # flat terrain: measure height in world frame, there is no height scanner
         self.rewards.base_height_l2.weight = -10.0
         self.rewards.base_height_l2.params["sensor_cfg"] = None
-        self.rewards.feet_swing_height.params["sensor_cfg"] = None
-        self.rewards.feet_swing_height.params["overshoot_weight"] = 1.0
+        # self.rewards.feet_swing_height.params["sensor_cfg"] = None
+        # self.rewards.feet_swing_height.params["overshoot_weight"] = 1.0
         self.rewards.feet_flat.params["sensor_cfg"] = None
 
 
