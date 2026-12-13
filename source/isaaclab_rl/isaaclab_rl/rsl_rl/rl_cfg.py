@@ -153,6 +153,35 @@ class RslRlCNNModelCfg(RslRlMLPModelCfg):
     """The configuration for the CNN(s)."""
 
 
+@configclass
+class RslRlKANModelCfg(RslRlMLPModelCfg):
+    """Configuration for the KAN (Kolmogorov-Arnold Network) model.
+
+    The MLP head is replaced by stacked KAN layers with learnable B-spline activations on every edge. The
+    :attr:`activation` is used as the residual base activation of each KAN layer. Requires the ``KANModel`` of
+    rsl-rl (rsl-rl >= 5.0.0). State-dependent std (heteroscedastic distribution) is not supported.
+    """
+
+    class_name: str = "KANModel"
+    """The model class name. Defaults to KANModel."""
+
+    activation: str = "swish"
+    """The base (residual) activation function of the KAN layers. Defaults to swish (SiLU)."""
+
+    grid_size: int = 5
+    """The number of grid intervals of the B-splines. Defaults to 5."""
+
+    spline_order: int = 3
+    """The order of the B-splines. Defaults to 3 (cubic)."""
+
+    grid_range: list[float] = [-2.0, 2.0]
+    """The input range covered by the spline grid. Defaults to [-2.0, 2.0].
+
+    Inputs outside this range only pass through the base activation. It should match the scale of the
+    (normalized) inputs.
+    """
+
+
 ############################
 # Algorithm configurations #
 ############################

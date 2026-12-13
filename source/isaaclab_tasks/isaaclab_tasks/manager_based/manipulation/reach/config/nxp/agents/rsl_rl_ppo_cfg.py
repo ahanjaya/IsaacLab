@@ -5,7 +5,38 @@
 
 from isaaclab.utils import configclass
 
-from isaaclab_rl.rsl_rl import L2C2Cfg, RslRlOnPolicyRunnerCfg, RslRlPpoActorCriticCfg, RslRlPpoAlgorithmCfg
+from isaaclab_rl.rsl_rl import (
+    L2C2Cfg,
+    RslRlKANModelCfg,
+    RslRlMLPModelCfg,
+    RslRlOnPolicyRunnerCfg,
+    RslRlPpoAlgorithmCfg,
+)
+
+# Network architecture switch for actor and critic: True -> KAN, False -> MLP
+USE_KAN = False
+
+MLP_ACTOR = RslRlMLPModelCfg(
+    hidden_dims=[128, 128, 128],
+    activation="elu",
+    obs_normalization=True,
+    distribution_cfg=RslRlMLPModelCfg.GaussianDistributionCfg(init_std=1.5),
+)
+MLP_CRITIC = RslRlMLPModelCfg(
+    hidden_dims=[128, 128, 128],
+    activation="elu",
+    obs_normalization=True,
+)
+
+KAN_ACTOR = RslRlKANModelCfg(
+    hidden_dims=[64, 64],
+    obs_normalization=True,
+    distribution_cfg=RslRlKANModelCfg.GaussianDistributionCfg(init_std=1.5),
+)
+KAN_CRITIC = RslRlKANModelCfg(
+    hidden_dims=[64, 64],
+    obs_normalization=True,
+)
 
 
 @configclass
@@ -16,13 +47,8 @@ class NXPReachPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     experiment_name = "nxp_reach"
     run_name = ""
     resume = False
-    empirical_normalization = True
-    policy = RslRlPpoActorCriticCfg(
-        init_noise_std=1.5,
-        actor_hidden_dims=[128, 128, 128],
-        critic_hidden_dims=[128, 128, 128],
-        activation="elu",
-    )
+    actor = KAN_ACTOR if USE_KAN else MLP_ACTOR
+    critic = KAN_CRITIC if USE_KAN else MLP_CRITIC
     algorithm = RslRlPpoAlgorithmCfg(
         value_loss_coef=1.0,
         use_clipped_value_loss=True,

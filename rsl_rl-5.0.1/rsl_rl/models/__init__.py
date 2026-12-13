@@ -6,12 +6,14 @@
 """Neural models for the learning algorithm."""
 
 from .cnn_model import CNNModel
+from .kan_model import KANModel
 from .lin_vel_estimator_model import LinVelEstimatorModel
 from .mlp_model import MLPModel
 from .rnn_model import RNNModel
 
 __all__ = [
     "CNNModel",
+    "KANModel",
     "LinVelEstimatorModel",
     "MLPModel",
     "RNNModel",
