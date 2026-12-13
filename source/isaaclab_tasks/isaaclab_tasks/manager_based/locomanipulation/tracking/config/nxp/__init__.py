@@ -10,23 +10,46 @@ from . import agents
 ##
 # Register Gym environments.
 ##
+
 gym.register(
-    id="Isaac-Tracking-LocoManip-NXP-v1",
+    id="Isaac-Tracking-LocoManip-Rough-NXP-v1",
     entry_point="isaaclab.envs:ManagerBasedRLEnv",
     disable_env_checker=True,
     kwargs={
-        "env_cfg_entry_point": f"{__name__}.loco_manip_env_cfg:NXPLocoManipEnvCfg",
-        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:NXPLocoManipPPORunnerCfg",
+        "env_cfg_entry_point": f"{__name__}.rough_env_cfg:NXPLocoManipRoughEnvCfg",
+        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:NXPLocoManipRoughPPORunnerCfg",
     },
 )
 
 
 gym.register(
-    id="Isaac-Tracking-LocoManip-NXP-Play-v1",
+    id="Isaac-Tracking-LocoManip-Rough-NXP-Play-v1",
     entry_point="isaaclab.envs:ManagerBasedRLEnv",
     disable_env_checker=True,
     kwargs={
-        "env_cfg_entry_point": f"{__name__}.loco_manip_env_cfg:NXPLocoManipEnvCfg_PLAY",
-        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:NXPLocoManipPPORunnerCfg",
+        "env_cfg_entry_point": f"{__name__}.rough_env_cfg:NXPLocoManipRoughEnvCfg_PLAY",
+        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:NXPLocoManipRoughPPORunnerCfg",
+    },
+)
+
+
+gym.register(
+    id="Isaac-Tracking-LocoManip-Flat-NXP-v1",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.flat_env_cfg:NXPLocoManipFlatEnvCfg",
+        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:NXPLocoManipFlatPPORunnerCfg",
+    },
+)
+
+
+gym.register(
+    id="Isaac-Tracking-LocoManip-Flat-NXP-Play-v1",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.flat_env_cfg:NXPLocoManipFlatEnvCfg_PLAY",
+        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:NXPLocoManipFlatPPORunnerCfg",
     },
 )

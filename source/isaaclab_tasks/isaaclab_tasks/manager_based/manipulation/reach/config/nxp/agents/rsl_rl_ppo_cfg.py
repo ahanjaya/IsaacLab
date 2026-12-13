@@ -42,7 +42,7 @@ KAN_CRITIC = RslRlKANModelCfg(
 @configclass
 class NXPReachPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     num_steps_per_env = 24
-    max_iterations = 5000
+    max_iterations = 2000
     save_interval = 500
     experiment_name = "nxp_reach"
     run_name = ""
