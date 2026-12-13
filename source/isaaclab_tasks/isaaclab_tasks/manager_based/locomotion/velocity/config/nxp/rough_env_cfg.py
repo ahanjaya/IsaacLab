@@ -107,7 +107,7 @@ class NXPRewards(RewardsCfg):
         func=mdp.feet_air_time_berkeley,
         weight=2.0,
         params={
-            "sensor_cfg": SceneEntity("contact_forces", body_names=".*ankle_roll_link"),
+            "sensor_cfg": SceneEntity("contact_forces", body_names=".*_feet_link"),
             "command_name": "base_velocity",
             "threshold_min": 0.2,
             "threshold_max": 0.5,
@@ -117,8 +117,8 @@ class NXPRewards(RewardsCfg):
         func=mdp.feet_slide,
         weight=-0.1,
         params={
-            "sensor_cfg": SceneEntity("contact_forces", body_names=".*_ankle_roll_link"),
-            "asset_cfg": SceneEntity("robot", body_names=".*_ankle_roll_link"),
+            "sensor_cfg": SceneEntity("contact_forces", body_names=".*_feet_link"),
+            "asset_cfg": SceneEntity("robot", body_names=".*_feet_link"),
         },
     )
     feet_swing_height = RewTerm(
@@ -129,8 +129,8 @@ class NXPRewards(RewardsCfg):
             "target_height": 0.10,
             # ankle roll link origin is 0.08 m above the sole when standing
             "foot_offset": 0.08,
-            "asset_cfg": SceneEntity("robot", body_names=".*_ankle_roll_link", preserve_order=True),
-            "contact_sensor_cfg": SceneEntity("contact_forces", body_names=".*_ankle_roll_link", preserve_order=True),
+            "asset_cfg": SceneEntity("robot", body_names=".*_feet_link", preserve_order=True),
+            "contact_sensor_cfg": SceneEntity("contact_forces", body_names=".*_feet_link", preserve_order=True),
             "sensor_cfg": SceneEntity("height_scanner"),
             "foot_radius": 0.1,
             # stairs need peaks above the target, so only penalize too low swings
@@ -141,8 +141,8 @@ class NXPRewards(RewardsCfg):
         func=mdp.feet_flat_contact,
         weight=-1.0,
         params={
-            "asset_cfg": SceneEntity("robot", body_names=".*_ankle_roll_link", preserve_order=True),
-            "contact_sensor_cfg": SceneEntity("contact_forces", body_names=".*_ankle_roll_link", preserve_order=True),
+            "asset_cfg": SceneEntity("robot", body_names=".*_feet_link", preserve_order=True),
+            "contact_sensor_cfg": SceneEntity("contact_forces", body_names=".*_feet_link", preserve_order=True),
             "sensor_cfg": SceneEntity("height_scanner"),
         },
     )
