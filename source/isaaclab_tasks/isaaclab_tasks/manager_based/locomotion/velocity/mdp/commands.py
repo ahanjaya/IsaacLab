@@ -64,12 +64,13 @@ class Se2GamepadVelocityCommand(UniformVelocityCommand):
         self._initialize_gamepad()
 
         # Action buttons: set a flag on press; consumed by the `gamepad_reset` termination term
-        # and the `gamepad_push` event term respectively
+        # and the `gamepad_push` / `gamepad_resample_commands` event terms respectively
         self._reset_requested = False
         self._push_requested = False
+        self._resample_requested = False
         self._button_pressed: dict = {}
         self._button_sub = None
-        if self.cfg.reset_button is not None or self.cfg.push_button is not None:
+        if any(b is not None for b in (self.cfg.reset_button, self.cfg.push_button, self.cfg.resample_button)):
             self._subscribe_buttons()
 
         # Initialize command to zero
@@ -203,6 +204,12 @@ class Se2GamepadVelocityCommand(UniformVelocityCommand):
         self._push_requested = False
         return requested
 
+    def consume_resample_request(self) -> bool:
+        """Return True once if the resample button was pressed since the last call."""
+        requested = self._resample_requested
+        self._resample_requested = False
+        return requested
+
     def _subscribe_buttons(self):
         """Subscribe to gamepad events and latch requests on the action buttons' press edges."""
         import carb.input
@@ -210,7 +217,12 @@ class Se2GamepadVelocityCommand(UniformVelocityCommand):
 
         # carb gamepad input -> (button name, action label, request flag attribute)
         self._button_actions = {}
-        for button, label in ((self.cfg.reset_button, "reset"), (self.cfg.push_button, "push")):
+        buttons = (
+            (self.cfg.reset_button, "reset"),
+            (self.cfg.push_button, "push"),
+            (self.cfg.resample_button, "resample"),
+        )
+        for button, label in buttons:
             if button is not None:
                 self._button_actions[getattr(carb.input.GamepadInput, button)] = (button, label, f"_{label}_requested")
         self._button_input = carb.input.acquire_input_interface()
@@ -219,7 +231,10 @@ class Se2GamepadVelocityCommand(UniformVelocityCommand):
         self._button_sub = self._button_input.subscribe_to_gamepad_events(
             self._button_gamepad, lambda event, *args: obj._on_button_event(event)
         )
-        omni.log.info(f"Gamepad buttons: reset={self.cfg.reset_button}, push={self.cfg.push_button}")
+        omni.log.info(
+            f"Gamepad buttons: reset={self.cfg.reset_button}, push={self.cfg.push_button},"
+            f" resample={self.cfg.resample_button}"
+        )
 
     def _on_button_event(self, event) -> bool:
         action = self._button_actions.get(event.input)
@@ -261,6 +276,10 @@ class Se2GamepadVelocityCommandCfg(UniformVelocityCommandCfg):
     push_button: str | None = "X"
     """Name of the ``carb.input.GamepadInput`` button that pushes the robot. Requires the ``gamepad_push`` event
     term. Set to None to disable. Defaults to "X"."""
+
+    resample_button: str | None = None
+    """Name of the ``carb.input.GamepadInput`` button that resamples other command terms (e.g. end-effector pose
+    commands). Requires the ``gamepad_resample_commands`` event term. Set to None to disable. Defaults to None."""
 
     # Override some defaults for teleop use
     resampling_time_range: tuple[float, float] = (0.0, 0.0)  # No automatic resampling for teleop

@@ -68,3 +68,14 @@ def orientation_command_error(env: ManagerBasedRLEnv, command_name: str, asset_c
     des_quat_w = quat_mul(asset.data.root_quat_w, des_quat_b)
     curr_quat_w = asset.data.body_quat_w[:, asset_cfg.body_ids[0]]  # type: ignore
     return quat_error_magnitude(curr_quat_w, des_quat_w)
+
+
+def orientation_command_error_tanh(
+    env: ManagerBasedRLEnv, std: float, command_name: str, asset_cfg: SceneEntityCfg
+) -> torch.Tensor:
+    """Reward tracking of the orientation using the tanh kernel.
+
+    Bounded, positive counterpart of :func:`orientation_command_error`: the shortest-path orientation error is mapped
+    to ``1 - tanh(error / std)``.
+    """
+    return 1 - torch.tanh(orientation_command_error(env, command_name, asset_cfg) / std)

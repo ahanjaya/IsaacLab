@@ -124,3 +124,25 @@ def gamepad_push(
     if env_ids is None:
         env_ids = torch.arange(env.scene.num_envs, device=env.device)
     push_by_setting_velocity(env, env_ids, velocity_range, asset_cfg)
+
+
+def gamepad_resample_commands(
+    env: ManagerBasedEnv,
+    env_ids: torch.Tensor | None,
+    command_names: list[str],
+    command_name: str = "base_velocity",
+):
+    """Resample the command terms ``command_names`` when the gamepad resample button was pressed.
+
+    Meant to be used as an ``interval`` event with ``interval_range_s=(0.0, 0.0)`` and ``is_global_time=True`` so the
+    button is polled every step. Requires the command term ``command_name`` to be a
+    :class:`Se2GamepadVelocityCommand` with ``resample_button`` set.
+    """
+    command_term = env.command_manager.get_term(command_name)
+    if not (hasattr(command_term, "consume_resample_request") and command_term.consume_resample_request()):
+        return
+    if env_ids is None:
+        env_ids = torch.arange(env.scene.num_envs, device=env.device)
+    for name in command_names:
+        # also restarts the resampling timer of the term
+        env.command_manager.get_term(name)._resample(env_ids)

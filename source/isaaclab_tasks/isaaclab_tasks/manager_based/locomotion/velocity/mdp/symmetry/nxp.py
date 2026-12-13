@@ -35,6 +35,15 @@ _VECTOR_TERMS = {
     "velocity_commands": _VEL_CMD,
 }
 _JOINT_TERMS = ("joint_pos", "joint_vel", "actions")
+# (x, y, z, qw, qx, qy, qz) poses in the root frame: mirroring R -> M R M with M = diag(1, -1, 1) negates qx and qz
+_POSE = (1.0, -1.0, 1.0, 1.0, -1.0, 1.0, -1.0)
+# left/right pose terms are mirrored and swapped with their counterpart
+_POSE_PAIRS = {
+    "left_ee_pose": "right_ee_pose",
+    "right_ee_pose": "left_ee_pose",
+    "left_ee_pose_command": "right_ee_pose_command",
+    "right_ee_pose_command": "left_ee_pose_command",
+}
 
 
 @torch.no_grad()
@@ -81,11 +90,22 @@ def _mirror_group(
 ) -> torch.Tensor:
     obs_manager = env.observation_manager
     out = data.clone()
+    slices = {}
     start = 0
     for name, dims in zip(obs_manager.active_terms[group], obs_manager.group_obs_term_dim[group]):
         size = int(torch.tensor(dims).prod())
-        term = out[:, start : start + size]
-        if name in _VECTOR_TERMS:
+        slices[name] = slice(start, start + size)
+        start += size
+    for name, term_slice in slices.items():
+        term = out[:, term_slice]
+        size = term.shape[1]
+        if name in _POSE_PAIRS:
+            partner = _POSE_PAIRS[name]
+            if partner not in slices:
+                raise ValueError(f"Observation term '{name}' in group '{group}' has no counterpart '{partner}'.")
+            flip = torch.tensor(_POSE, device=data.device)
+            term[:] = (data[:, slices[partner]].view(-1, size // 7, 7) * flip).view(-1, size)
+        elif name in _VECTOR_TERMS:
             flip = torch.tensor(_VECTOR_TERMS[name], device=data.device)
             term[:] = (term.view(-1, size // 3, 3) * flip).view(-1, size)
         elif name in _JOINT_TERMS:
@@ -95,7 +115,6 @@ def _mirror_group(
             term[:] = _mirror_height_scan(env, term)
         else:
             raise ValueError(f"No left-right symmetry defined for observation term '{name}' in group '{group}'.")
-        start += size
     return out
 
 
